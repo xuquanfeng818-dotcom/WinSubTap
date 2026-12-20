@@ -1,0 +1,44 @@
+name: Build WinSubTap (Windows x64)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip WinSubTap source package
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Filter "WinSubTap*.zip" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $zip) { throw "未找到 WinSubTap*.zip，请先上传压缩包" }
+          Expand-Archive -Path $zip.FullName -DestinationPath _src -Force
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore and Publish portable EXE
+        shell: pwsh
+        run: |
+          dotnet restore _src/src/WinSubTap.csproj
+          dotnet publish _src/src/WinSubTap.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish_out
+
+      - name: Bundle helper tools and README
+        shell: pwsh
+        run: |
+          Copy-Item _src/README.md publish_out/README.md
+          New-Item -ItemType Directory -Force -Path publish_out/tools | Out-Null
+          Copy-Item _src/tools/import_ecdict.py publish_out/tools/import_ecdict.py
+
+      - name: Upload WinSubTap Portable Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinSubTap-Windows-x64
+          path: publish_out/
